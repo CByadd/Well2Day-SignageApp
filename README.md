@@ -16,9 +16,13 @@ Current implementation highlights:
 - Persistent device setup using DataStore
 - Retrofit API client for registration and BMI creation
 - Socket.IO bridge for flow/config events
+- Asset sync from `GET /api/assets/:screen_id`
+- Local cache for playback assets plus last-known player config
+- Offline playback fallback for logo, flow drawer, playlist assets, and toggles
 - High-contrast signage dashboard for kiosk-style landscape devices
 
-Notes:
+Notes:****
 
 - The physical BMI hardware integration is represented by the `Create BMI Session` action for now. This is the handoff point where serial/BLE/USB sensor input can be connected next.
 - Admin-authenticated endpoints like config mutation, logo upload, and playlist assignment are intentionally treated as server-owned inputs. The Android app consumes those outputs through `getPlayer()` and socket events.
+- The app now treats the player config API and asset API as cache-first sources. If the network is unavailable, it will reuse the last successful snapshot stored under the app's local files directory.
