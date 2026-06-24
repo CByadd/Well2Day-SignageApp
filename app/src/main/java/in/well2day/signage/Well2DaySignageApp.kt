@@ -1,4 +1,4 @@
-package in.well2day.signage
+package `in`.well2day.signage
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -76,9 +76,9 @@ import java.util.Date
 import kotlinx.coroutines.delay
 
 @Composable
-fun Well2DaySignageApp() {
-    val vm: SignageViewModel = viewModel(factory = SignageViewModel.Factory)
+fun Well2DaySignageApp(vm: SignageViewModel = viewModel(factory = SignageViewModel.Factory)) {
     val state by vm.uiState.collectAsStateWithLifecycle()
+
 
     Well2DayTheme {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

@@ -1,9 +1,12 @@
-package in.well2day.signage
+package `in`.well2day.signage
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,6 +17,10 @@ class SignageViewModel(application: Application) : AndroidViewModel(application)
     private val repository = SignageRepository(DeviceStore(application), AssetCacheManager(application), SocketBridge())
     private val _uiState = MutableStateFlow(SignageUiState())
     val uiState: StateFlow<SignageUiState> = _uiState.asStateFlow()
+
+    // Periodic background jobs — mirrors PlayerApp's Handler-based periodic tasks
+    private var periodicRegistrationJob: Job? = null
+    private var periodicCleanupJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -54,6 +61,68 @@ class SignageViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /**
+     * Full device registration with all PlayerApp device fields.
+     * Called from MainActivity on startup, onResume, and whenever network becomes available.
+     * Mirrors PlayerApp's registerAdscapePlayer() call pattern.
+     */
+    fun registerDevice(deviceInfo: DeviceInfo) {
+        val device = _uiState.value.device
+        if (device.screenId.isBlank()) {
+            println("DEBUG: SignageViewModel.registerDevice - Skipped: no screenId configured")
+            return
+        }
+        viewModelScope.launch {
+            println("DEBUG: SignageViewModel.registerDevice - Registering ${device.screenId} with full DeviceInfo")
+            repository.registerAdscapePlayer(device, deviceInfo)
+                .onSuccess { player ->
+                    println("DEBUG: SignageViewModel.registerDevice - ✅ Registration successful for ${player.screenId}")
+                    _uiState.update { it.copy(player = player, message = "Device registered.") }
+                }
+                .onFailure { error ->
+                    println("DEBUG: SignageViewModel.registerDevice - ❌ Registration failed: ${error.message}")
+                    // Non-fatal: registration failure does not block playback
+                }
+        }
+    }
+
+    /**
+     * Starts periodic re-registration every 5 minutes.
+     * Mirrors PlayerApp's 5-minute Handler-based registration heartbeat.
+     */
+    fun startPeriodicRegistration(deviceInfo: DeviceInfo) {
+        periodicRegistrationJob?.cancel()
+        periodicRegistrationJob = viewModelScope.launch {
+            delay(60_000L) // First update 1 minute after initial registration
+            registerDevice(deviceInfo)
+            while (true) {
+                delay(5 * 60_000L) // Every 5 minutes thereafter
+                registerDevice(deviceInfo)
+                println("DEBUG: SignageViewModel - Periodic registration heartbeat sent")
+            }
+        }
+        println("DEBUG: SignageViewModel - Periodic registration started (every 5 min)")
+    }
+
+    /**
+     * Starts periodic asset cleanup every 24 hours.
+     * Mirrors PlayerApp's daily asset cleanup scheduled via Handler.
+     */
+    fun startPeriodicAssetCleanup() {
+        periodicCleanupJob?.cancel()
+        periodicCleanupJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(60 * 60_000L) // First cleanup 1 hour after startup
+            val (deleted, errors) = repository.cleanupOldAssets(30)
+            println("DEBUG: SignageViewModel - Initial asset cleanup: deleted=$deleted errors=$errors")
+            while (true) {
+                delay(24 * 60 * 60_000L)
+                val (d, e) = repository.cleanupOldAssets(30)
+                println("DEBUG: SignageViewModel - Daily asset cleanup: deleted=$d errors=$e")
+            }
+        }
+        println("DEBUG: SignageViewModel - Periodic asset cleanup started (every 24 hours)")
+    }
+
     fun createMeasurement() {
         viewModelScope.launch {
             val current = _uiState.value
@@ -92,16 +161,22 @@ class SignageViewModel(application: Application) : AndroidViewModel(application)
         repository.registerAndFetch(device)
         repository.connectSocket(device) { event ->
             when (event) {
-                SocketEvent.Connected -> _uiState.update { it.copy(socketConnected = true, message = "Socket connected.") }
-                SocketEvent.Disconnected -> _uiState.update { it.copy(socketConnected = false, message = "Socket disconnected.") }
+                SocketEvent.Connected ->
+                    _uiState.update { it.copy(socketConnected = true, message = "Socket connected.") }
+
+                SocketEvent.Disconnected ->
+                    _uiState.update { it.copy(socketConnected = false, message = "Socket disconnected.") }
+
                 is SocketEvent.FlowTypeChanged -> {
                     _uiState.update { it.copy(message = "Flow changed to ${event.flowType ?: "player"}") }
                     refreshEverything()
                 }
+
                 is SocketEvent.Message -> {
                     _uiState.update { it.copy(message = event.text) }
                     refreshEverything()
                 }
+
                 is SocketEvent.BmiData -> _uiState.update {
                     it.copy(
                         session = if (!event.bmiId.isNullOrBlank()) {
@@ -110,6 +185,26 @@ class SignageViewModel(application: Application) : AndroidViewModel(application)
                             it.session
                         }
                     )
+                }
+
+                // Mirrors PlayerApp SocketManager.setOnAssetsUpdated callback for flow-drawer-images-updated
+                SocketEvent.FlowDrawerUpdated -> {
+                    println("DEBUG: SignageViewModel - flow-drawer-images-updated → triggering content refresh")
+                    refreshEverything()
+                }
+
+                // Mirrors PlayerApp SocketManager.setOnPaymentSuccess callback
+                is SocketEvent.PaymentSuccess -> {
+                    val bmiId = event.data["bmiId"]
+                    val userName = (event.data["user"] as? Map<*, *>)?.get("name") as? String ?: "Unknown"
+                    println("[PAYMENT_FLOW] ✅ Payment success received — BMI ID: $bmiId, User: $userName")
+                    _uiState.update { it.copy(message = "Payment received for BMI $bmiId (User: $userName)") }
+                }
+
+                // Mirrors PlayerApp SocketManager.setOnFortuneReady callback
+                is SocketEvent.FortuneReady -> {
+                    println("[PAYMENT_FLOW] 🔮 Fortune ready event received: ${event.data}")
+                    _uiState.update { it.copy(message = "Fortune ready for BMI ${event.data["bmiId"]}") }
                 }
             }
         }
@@ -161,6 +256,8 @@ class SignageViewModel(application: Application) : AndroidViewModel(application)
 
     override fun onCleared() {
         repository.disconnectSocket()
+        periodicRegistrationJob?.cancel()
+        periodicCleanupJob?.cancel()
         super.onCleared()
     }
 

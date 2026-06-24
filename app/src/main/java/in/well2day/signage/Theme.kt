@@ -1,4 +1,4 @@
-package in.well2day.signage
+package `in`.well2day.signage
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme

@@ -1,4 +1,4 @@
-package in.well2day.signage
+package `in`.well2day.signage
 
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient

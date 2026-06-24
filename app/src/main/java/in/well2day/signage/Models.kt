@@ -1,4 +1,4 @@
-package in.well2day.signage
+package `in`.well2day.signage
 
 import kotlinx.serialization.Serializable
 
@@ -16,6 +16,20 @@ enum class PlayerMode(val label: String, val apiValue: String) {
     }
 }
 
+/**
+ * Device hardware information collected on startup and sent with every registration.
+ * Mirrors PlayerApp f3/MainActivity.kt DeviceInfo data class.
+ */
+data class DeviceInfo(
+    val deviceName: String,
+    val screenWidth: Int,
+    val screenHeight: Int,
+    val ipAddress: String?,
+    val location: String,
+    val osVersion: String,
+    val appVersionCode: String?
+)
+
 @Serializable
 data class RegisterPlayerRequest(
     val screenId: String,
@@ -24,6 +38,8 @@ data class RegisterPlayerRequest(
     val deviceName: String? = null,
     val screenWidth: Int? = null,
     val screenHeight: Int? = null,
+    val ipAddress: String? = null,
+    val location: String? = null,
     val osVersion: String? = null,
     val appVersionCode: String? = null
 )

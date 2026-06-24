@@ -1,4 +1,4 @@
-package in.well2day.signage
+package `in`.well2day.signage
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -12,6 +12,33 @@ class SignageRepository(
     val prefs: Flow<DevicePrefs> = store.prefs
 
     suspend fun savePrefs(prefs: DevicePrefs) = store.save(prefs)
+
+    /**
+     * Full registration with all PlayerApp device fields.
+     * Mirrors PlayerApp Repository.registerScreen() + full DeviceInfo payload.
+     * Called from SignageViewModel.registerDevice() on startup, onResume, and every 5 minutes.
+     */
+    suspend fun registerAdscapePlayer(
+        devicePrefs: DevicePrefs,
+        deviceInfo: DeviceInfo
+    ): Result<PlayerDto> = runCatching {
+        val api = ApiFactory.create(devicePrefs.serverUrl)
+        api.register(
+            RegisterPlayerRequest(
+                screenId = devicePrefs.screenId,
+                appVersion = "android-signage",
+                flowType = null,
+                deviceName = deviceInfo.deviceName.takeIf { it.isNotBlank() } ?: devicePrefs.deviceName,
+                screenWidth = deviceInfo.screenWidth,
+                screenHeight = deviceInfo.screenHeight,
+                ipAddress = deviceInfo.ipAddress,
+                location = deviceInfo.location.takeIf { it.isNotBlank() },
+                osVersion = deviceInfo.osVersion,
+                appVersionCode = deviceInfo.appVersionCode
+            )
+        )
+        requireNotNull(api.getPlayer(devicePrefs.screenId).player)
+    }
 
     suspend fun registerAndFetch(devicePrefs: DevicePrefs): PlayerDto {
         val api = ApiFactory.create(devicePrefs.serverUrl)
@@ -94,6 +121,13 @@ class SignageRepository(
     }
 
     fun disconnectSocket() = socketBridge.disconnect()
+
+    /**
+     * Triggers periodic asset cleanup in AssetCacheManager.
+     * Mirrors PlayerApp Repository.cleanupOldAssets().
+     */
+    fun cleanupOldAssets(retentionDays: Int = 30): Pair<Int, Int> =
+        assetCacheManager.cleanupOldAssets(retentionDays)
 }
 
 data class ContentBundle(
